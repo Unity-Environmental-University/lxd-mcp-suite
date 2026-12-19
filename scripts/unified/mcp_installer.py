@@ -121,7 +121,7 @@ def gen_windows_task(name: str, cmd: str, cwd: str) -> Path:
 
 
 def gen_http_proxy_linux(name: str, cmd: str, cwd: str) -> Path:
-    app_tpl = """import os, json, subprocess
+    app_tpl = r"""import os, json, subprocess
 from flask import Flask, request, jsonify
 
 app = Flask(__name__)
@@ -149,16 +149,17 @@ def call():
 def h(): return jsonify({'status':'ok'})
 """
     app = app_tpl.replace('CMD_PLACE', repr(cmd)).replace('CWD_PLACE', repr(cwd))
+    # The proxy and its virtual environment live together. Only the child
+    # process runs in the tool directory, using the defaults embedded above.
+    base = OUT / name / "http-proxy-linux"
     svc = f"""[Unit]
 Description=MCP HTTP Proxy ({name})
 After=network.target
 
 [Service]
 Environment=TOKEN=
-Environment=SERVER_CMD={cmd}
-Environment=SERVER_CWD={cwd}
-WorkingDirectory={cwd}
-ExecStart=/usr/bin/env gunicorn -b 127.0.0.1:8091 -w 2 http_proxy:app
+WorkingDirectory={base}
+ExecStart="{base}/.venv/bin/gunicorn" -b 127.0.0.1:8091 -w 2 http_proxy:app
 Restart=on-failure
 User=www-data
 Group=www-data
@@ -167,7 +168,6 @@ Group=www-data
 WantedBy=multi-user.target
 """
     req = "flask==3.0.0\ngunicorn==21.2.0\n"
-    base = OUT / name / "http-proxy-linux"
     write(base / "http_proxy.py", app)
     write(base / "requirements.txt", req)
     write(base / f"mcp-{name}-proxy.service", svc)
